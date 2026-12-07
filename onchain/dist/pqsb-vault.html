@@ -48,6 +48,7 @@ li{margin:3px 0}
 <main>
 <h1>PQSB VAULT</h1>
 <p class="dim">Quantum-safe Bitcoin vaults (PQSB, SegWit with pins), made in your browser. No server, no network for the keys: this page and its library live on-chain.</p>
+<div id="framed" class="warn" hidden><b>You are seeing this page inside a preview</b> (a marketplace, a wallet or an inscription page). Previews cannot download files. You can still copy the lock file by hand below, but it is easier on its own: <span class="addr" id="framed-url" style="display:block;margin-top:6px"></span></div>
 
 <nav>
   <button id="t-make" class="on">Make a vault</button>
@@ -70,14 +71,24 @@ li{margin:3px 0}
 
   <div id="made" hidden>
     <div class="warn">The lock file below is the only key to this vault. Whoever has it can open the vault; whoever loses it loses what is inside. It is not encrypted: keep it offline, in two places.</div>
+    <p style="margin-top:14px"><b>1. Save it.</b></p>
     <div class="row"><button class="main" id="dl">Download lock file</button><span id="dl-msg" class="dim"></span></div>
+    <details id="lock-box" style="margin-top:10px"><summary>Or copy it by hand (when the download does nothing, as inside a preview)</summary>
+      <p class="dim" style="margin-top:8px">Paste it into a new text file and save it as <code id="lock-name"></code>.</p>
+      <textarea id="lock-text" readonly rows="6"></textarea>
+      <div class="row" style="margin-top:8px"><button id="copy-lock">Copy the lock text</button></div>
+    </details>
+    <p style="margin-top:18px"><b>2. Prove you have it.</b> Load the file you saved, or paste its text. The address appears only when it gives back this same vault.</p>
+    <input type="file" id="back-file" accept=".json,application/json">
+    <textarea id="back-text" rows="3" placeholder="…or paste the lock text here" style="margin-top:8px"></textarea>
+    <div class="row" style="margin-top:8px"><button id="back-go">Check it and show the address</button><span id="back-msg"></span></div>
     <div id="reveal" hidden>
       <p style="margin-top:14px">Vault address (level <span id="m-level"></span>):</p>
       <div class="addr" id="m-addr"></div>
       <div class="row"><button id="copy">Copy address</button><button id="again">Make another</button></div>
       <ol style="margin-top:14px">
-        <li>Check the lock file you saved: open the <b>Check a lock</b> tab and load it. It must give this same address.</li>
-        <li>Send <b>one</b> output to this address, <b>once</b>. For an ordinal: send the inscription here, with at least 1,500 sats on its output, to pay for the way out.</li>
+        <li>Keep the lock file offline, in two places. Without it, nobody can open this vault, you included.</li>
+        <li>Send <b>one</b> output to this address, <b>once</b>. For an ordinal: send the inscription here, on the first sat of its output, with at least 1,500 sats on that output: they pay for the way out. 1,500 sats allow up to about 1 sat/vB; each extra 1,080 sats allows 1 sat/vB more.</li>
         <li>Never send anything else here, and never reuse the lock on another network.</li>
       </ol>
     </div>
@@ -110,7 +121,7 @@ li{margin:3px 0}
   <p>A vault is a P2WSH address. Spending it needs the secrets in its lock file and a fixed amount of work. Only hashes of those secrets are on-chain: the secrets themselves stay hidden until the vault is spent, and then they are revealed all at once, in a transaction that commits to its own outputs.</p>
   <ul>
     <li><b>Lock</b>: this page draws the secrets with your browser's cryptographic randomness, checks them, builds the script and gives you the address and the lock file. That file has the same shape as the reference tool's <code>p2wsh-pins</code> JSON.</li>
-    <li><b>Unlock</b>: one input from the vault to one output (for example your Taproot), about 1,072 vB. Building it takes the solver: the reference tool (qsb2) with a GPU. An in-browser unlock is planned.</li>
+    <li><b>Unlock</b>: one input from the vault to one output (for example your Taproot), about 1,072 vB. Build it in your browser with the PQSB Unlock page, or with the reference tool (qsb2) and a GPU. The fee comes out of the sats in the vault.</li>
     <li><b>One time</b>: a vault holds one output, once. After an unlock its secrets are public. To lock again, make a new vault.</li>
   </ul>
   <p class="dim">Levels on mainnet are the official layouts only (80, 87, 88, 95 here). The library refuses custom layouts on main, checks its randomness before every draw, and rebuilds every lock from its own secrets before showing an address.</p>
@@ -124,6 +135,11 @@ li{margin:3px 0}
 const LIB_ID = '4d04ae288a0ed438b22739a4fb48538be843e5844c211ec6b530112680ccbf3ei0';
 const $ = id => document.getElementById(id);
 $('lib-id').textContent = '/content/' + LIB_ID;
+
+// inside an iframe (ordinals.com previews, marketplaces): their sandboxes block downloads without telling the page
+let framed = false;
+try { framed = window.top !== window.self; } catch { framed = true; }
+if (framed) { $('framed-url').textContent = location.href.replace(/\/preview\//, '/content/'); $('framed').hidden = false; }
 
 let V;
 try { V = await import('/content/' + LIB_ID); }
@@ -147,7 +163,11 @@ $('gen').onclick = async () => {
     const back = V.lockFromJson(JSON.parse(JSON.stringify(V.lockToJson(lock))));   // what is saved must give the same vault
     if (back.address !== lock.address) throw new Error('the lock file does not rebuild this vault: do not use it');
     saved = false;
-    $('made').hidden = false; $('reveal').hidden = true; $('dl-msg').textContent = 'the address appears after you save the file';
+    $('lock-text').value = JSON.stringify(V.lockToJson(lock), null, 1) + '\n';
+    $('lock-name').textContent = fileName(lock);
+    $('lock-box').open = framed;
+    $('back-file').value = ''; $('back-text').value = ''; $('back-msg').textContent = '';
+    $('made').hidden = false; $('reveal').hidden = true; $('dl-msg').textContent = '';
     $('gen-msg').textContent = '';
   } catch (e) { $('gen-msg').innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; $('gen').disabled = false; }
 };
@@ -159,11 +179,31 @@ $('dl').onclick = () => {
   a.href = URL.createObjectURL(blob); a.download = fileName(lock);
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  saved = true;
-  $('dl-msg').textContent = 'saved as ' + fileName(lock);
-  $('m-level').textContent = lock.level;
-  $('m-addr').textContent = lock.address;
-  $('reveal').hidden = false;
+  $('dl-msg').textContent = 'look for ' + fileName(lock) + ' in your downloads. If nothing was saved, copy it by hand below.';
+};
+
+$('copy-lock').onclick = async () => {
+  try { await navigator.clipboard.writeText($('lock-text').value); $('copy-lock').textContent = 'Copied'; }
+  catch { $('lock-text').focus(); $('lock-text').select(); $('copy-lock').textContent = 'Selected: press Ctrl+C (Cmd+C)'; }
+  setTimeout(() => $('copy-lock').textContent = 'Copy the lock text', 2500);
+};
+
+// the address is shown only once the saved lock gives back this same vault
+$('back-go').onclick = async () => {
+  if (!lock) return;
+  const msg = $('back-msg');
+  try {
+    const f = $('back-file').files[0];
+    const text = f ? (f.size > 200000 ? '' : await f.text()) : $('back-text').value.trim();
+    if (!text) throw new Error('load the file you saved, or paste its text');
+    const back = V.lockFromJson(text);
+    if (back.address !== lock.address) throw new Error('that lock is for another vault, not this one');
+    saved = true;
+    msg.innerHTML = '<span class="ok">it gives back this vault</span>';
+    $('m-level').textContent = lock.level;
+    $('m-addr').textContent = lock.address;
+    $('reveal').hidden = false;
+  } catch (e) { msg.innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; }
 };
 
 $('copy').onclick = async () => {
