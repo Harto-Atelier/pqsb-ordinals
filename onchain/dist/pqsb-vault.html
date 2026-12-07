@@ -121,7 +121,7 @@ li{margin:3px 0}
   <p>A vault is a P2WSH address. Spending it needs the secrets in its lock file and a fixed amount of work. Only hashes of those secrets are on-chain: the secrets themselves stay hidden until the vault is spent, and then they are revealed all at once, in a transaction that commits to its own outputs.</p>
   <ul>
     <li><b>Lock</b>: this page draws the secrets with your browser's cryptographic randomness, checks them, builds the script and gives you the address and the lock file. That file has the same shape as the reference tool's <code>p2wsh-pins</code> JSON.</li>
-    <li><b>Unlock</b>: one input from the vault to one output (for example your Taproot), about 1,072 vB. Build it in your browser with the PQSB Unlock page, or with the reference tool (qsb2) and a GPU. The fee comes out of the sats in the vault.</li>
+    <li><b>Unlock</b>: one input from the vault to one output (for example your Taproot), about 1,072 vB. Build it in your browser with the <a href="/content/5b49adcc6fd6b82225614ac6a047ed7c45d24ffbf0633ba2540ef5e1697cb75fi0">PQSB Unlock page</a>, or with the reference tool (qsb2) and a GPU. The fee comes out of the sats in the vault.</li>
     <li><b>One time</b>: a vault holds one output, once. After an unlock its secrets are public. To lock again, make a new vault.</li>
   </ul>
   <p class="dim">Levels on mainnet are the official layouts only (80, 87, 88, 95 here). The library refuses custom layouts on main, checks its randomness before every draw, and rebuilds every lock from its own secrets before showing an address.</p>
