@@ -1,0 +1,8 @@
+{
+  "Title": "PQSB Vault",
+  "Artist": "Harto (b. 1993, Spain)",
+  "Year": "2026",
+  "Description": "Make and check quantum-safe PQSB Bitcoin vaults in your browser, for any Ordinal or sats. No server: the page and its library (pqsb-vault.js, 4d04ae28…bf3ei0) live on-chain.",
+  "Credits": "PQSB scheme and qsb2 by Espresso Systems, github.com/EspressoSystems/PQSB, made for the community.",
+  "License": "Harto's code: CC0 (Creative Commons Zero)."
+}

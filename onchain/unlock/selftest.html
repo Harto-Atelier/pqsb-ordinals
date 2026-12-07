@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>PQSB Unlock self-test</title>
+<style>body{background:#0b0b0c;color:#e8e6e1;font:13px/1.5 ui-monospace,Consolas,monospace;padding:20px}.ok{color:#7dff9a}.bad{color:#ff5a4e}button{font:inherit;margin:4px}</style></head>
+<body>
+<h3>PQSB Unlock: engine self-test (dev only, not inscribed)</h3>
+<p>Engines: WebGPU against the CPU code over the same locktimes; then whole spends of the vectors (made by unlock.mjs with qsb2 and the CUDA solver), compared byte for byte.</p>
+<div><button id="quick">1. engines agree</button><button id="full-gpu">2. vectors on WebGPU</button><button id="full-cpu">3. vectors on CPU (slow)</button></div>
+<pre id="log"></pre>
+<script type="module">
+import * as U from './pqsb-unlock.js';
+import * as V from '/pqsb-vault.js';
+const log = (s, cls) => { const e = document.createElement('div'); if (cls) e.className = cls; e.textContent = s; document.getElementById('log').append(e); };
+const check = (name, ok, detail = '') => { log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? '   [' + detail + ']' : ''}`, ok ? 'ok' : 'bad'); window.__fails = (window.__fails || 0) + (ok ? 0 : 1); return ok; };
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+const hex = b => U.toHex(b);
+window.__done = {};
+
+async function quick() {
+  let gpu;
+  try { gpu = await U.gpuEngine(); check('WebGPU available', true, gpu.name); }
+  catch (e) { check('WebGPU available', false, e.message); window.__done.quick = true; return; }
+  const vectors = await (await fetch('/__vectors')).json();
+  const cases = [];
+  const tl = V.generateLock({ network: 'regtest', limits: Array(9).fill(59), n: 79, pins: 4 });
+  cases.push(['test limits', tl, 22000, 7, 600000000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 1e8), 4000]);
+  for (const v of vectors) {
+    const lock = U.lockFromJson(v.lock), t = U.parseTx(v.hex);
+    cases.push([v.name + ' at its hit', lock, v.amount, t.inputs[0].sequence & 0x7fffffff, t.locktime - 2000000, 4000000, v, t]);
+    cases.push([v.name + ' seq 1', lock, v.amount, 1, 500000000, 1 << 24, v, t]);
+  }
+  for (const [name, lock, amount, seq, start, count, v, t] of cases) {
+    const P = U.prepare(lock);
+    const tx = v ? U.makeTx(t.inputs[0].txid, t.inputs[0].vout, t.outputs[0].value, t.outputs[0].spk)
+                 : U.makeTx(hex(rnd(32)), 1, amount - 2000, U.decodeAddress(U.encodeAddress('regtest', 1, rnd(32)), 'regtest').spk);
+    const job = U.engineJob(P, U.seqJob(P, tx, amount, seq));
+    gpu.setJob(job);
+    const t0 = performance.now();
+    const g = await gpu.scan(start, count);
+    const tg = performance.now() - t0;
+    const t1 = performance.now();
+    const c = U.cpuScan(job, start, count, 1 << 20);
+    const tc = performance.now() - t1;
+    const same = g && c && g.length === c.length && g.every((x, i) => x === c[i]);
+    const hit = t && seq === (t.inputs[0].sequence & 0x7fffffff) ? (g || []).includes(t.locktime) : true;
+    check(`${name}: GPU and CPU let through the same locktimes`, same && hit,
+      `${count.toLocaleString()} locktimes, ${g ? g.length : 'overflow'} vs ${c ? c.length : 'overflow'}; GPU ${(count / tg / 1e3).toFixed(1)} M/s, CPU 1 thread ${(count / tc / 1e3).toFixed(2)} M/s${t && hit ? '' : ''}`);
+  }
+  gpu.dispose();
+  window.__done.quick = true;
+}
+
+async function full(kind) {
+  const vectors = await (await fetch('/__vectors')).json();
+  const only = new URLSearchParams(location.search).get('only');
+  for (const v of vectors) {
+    if (only && !v.name.includes(only)) continue;
+    const engine = kind === 'gpu' ? await U.gpuEngine() : U.cpuEngine({});
+    log(`${v.name} on ${engine.kind} (${engine.name})…`);
+    let last = 0;
+    try {
+      const r = await U.buildSpend({ lock: U.lockFromJson(v.lock), outpoint: v.outpoint, amount: v.amount, to: v.to, fee: v.fee, engine,
+        progress: p => { if (Date.now() - last > 5000) { last = Date.now(); log(`  … ${(p.tries / 1e9).toFixed(2)} G tries, seq ${p.seq}, ${(p.tries / p.elapsed / 1e6).toFixed(0)} M/s`); } } });
+      check(`${v.name}: the same transaction as unlock.mjs (${kind})`, r.hex === v.hex && r.txid === v.txid,
+        `${r.txid.slice(0, 16)}…, seq ${r.seq}, locktime ${r.locktime}, ${(r.tries / 1e9).toFixed(2)} G tries, ${r.rejected} refused by qsb2's test, ${r.seconds.toFixed(1)} s = ${(r.tries / r.seconds / 1e6).toFixed(0)} M/s (unlock.mjs+CUDA ${v.unlockSeconds ? v.unlockSeconds.toFixed(1) + ' s' : '-'})`);
+    } catch (e) { check(v.name, false, e.message); }
+    engine.dispose();
+  }
+  window.__done[kind] = true;
+}
+document.getElementById('quick').onclick = quick;
+document.getElementById('full-gpu').onclick = () => full('gpu');
+document.getElementById('full-cpu').onclick = () => full('cpu');
+const auto = new URLSearchParams(location.search).get('run');
+if (auto === 'quick') quick(); else if (auto === 'gpu') full('gpu'); else if (auto === 'cpu') full('cpu');
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# Throwaway test locks (secrets) and anything that looks like a real one
+test/out/
+*.lock.json
+*.lock.enc
+*.spend.hex
+lock-*.json
+prueba-A/
+
+# Espresso Systems' PQSB clone and solver builds: not redistributed here
+third_party/
+qsb2-ref/
+solver-build/
+*.exe
+*.lib
+*.exp
+
+node_modules/
+.DS_Store

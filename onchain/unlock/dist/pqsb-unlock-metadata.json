@@ -1,0 +1,8 @@
+{
+  "Title": "PQSB Unlock",
+  "Artist": "Harto (b. 1993, Spain)",
+  "Year": "2026",
+  "Description": "Open a PQSB vault in your browser and move what it holds (any Ordinal inscription, or sats) to your own address. The proof of work and the signatures are made on your GPU or CPU; your lock file never leaves the page. Library: pqsb-vault.js, 4d04ae28…bf3ei0.",
+  "Credits": "PQSB scheme and qsb2 by Espresso Systems, github.com/EspressoSystems/PQSB, made for the community.",
+  "License": "Harto's code: CC0 (Creative Commons Zero)."
+}
