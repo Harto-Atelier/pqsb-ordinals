@@ -21,25 +21,27 @@ All of it is CC0. The two pages and the library are also inscribed on Bitcoin, s
 
 | | Open | Inscription |
 |---|---|---|
-| **Lock**: make a vault | [ordinals.com/content/adc8d975…6f7b68i0](https://ordinals.com/content/adc8d97571fed559508fa8f0743ee096691409a656d0c6c05edacfc5cf6f7b68i0) | `adc8d97571fed559508fa8f0743ee096691409a656d0c6c05edacfc5cf6f7b68i0` |
-| **Unlock**: open a vault | [ordinals.com/content/62b25b8d…abcc5ci0](https://ordinals.com/content/62b25b8d00a6c237e0847a4fdbc38119191f2c1574e0df58dcabb3c3e3abcc5ci0) | `62b25b8d00a6c237e0847a4fdbc38119191f2c1574e0df58dcabb3c3e3abcc5ci0` |
+| **Lock**: make a vault | [ordinals.com/content/b2283cdd…4bcf9ai0](https://ordinals.com/content/b2283cdd2aaf0018a4532fe151e9894c005c4c9e5a77b1c6df51c4a6084bcf9ai0) | `b2283cdd2aaf0018a4532fe151e9894c005c4c9e5a77b1c6df51c4a6084bcf9ai0` |
+| **Unlock**: open a vault | [ordinals.com/content/5b49adcc…7cb75fi0](https://ordinals.com/content/5b49adcc6fd6b82225614ac6a047ed7c45d24ffbf0633ba2540ef5e1697cb75fi0) | `5b49adcc6fd6b82225614ac6a047ed7c45d24ffbf0633ba2540ef5e1697cb75fi0` |
 | Library (`pqsb-vault.js`) | `/content/4d04ae28…ccbf3ei0` | `4d04ae288a0ed438b22739a4fb48538be843e5844c211ec6b530112680ccbf3ei0` |
 
-> **Known issue in the inscribed Unlock page (v1):** if the inscription is *not* on the first sat of the vault output,
-> the page warns but still lets you sign, and an inscription that sits past the sats that stay in the new output would
-> go to the miners as fee. Fixed in this repository (the page and `unlock.mjs` now refuse such a spend); a v2 of the
-> page will be inscribed. Until then, use v1 only when the inscription is on the first sat of the vault output, as it
-> is for every PARASITE piece, or use the command line.
+These are v2. The v1 pages stay on-chain but should not be used:
+
+- Vault v1 (`adc8d975…6f7b68i0`) shows the vault address before you have proved you saved the lock file. Inside a
+  sandboxed preview the download fails silently, so you could fund an address you cannot open. v2 shows the address
+  only after you load the saved lock back in.
+- Unlock v1 (`62b25b8d…abcc5ci0`) warns, but still lets you sign, when an inscription sits past the sats that stay in
+  the new output; that inscription would go to the miners as fee. v2 refuses such a spend.
 
 Open the pages through **`/content/<id>`** as linked above. Marketplaces, wallets and the `/inscription/` page show
-inscriptions inside sandboxed iframes, and those block file downloads without telling the page. The Unlock page warns
-you when it is inside one; the Vault page (inscribed first) does not.
+inscriptions inside sandboxed iframes, and those block file downloads without telling the page. Both v2 pages warn you
+when they are inside one, and let you copy the lock by hand.
 
 ### Lock an inscription
 
 1. Open **Lock**, choose a level and press **Generate**.
-2. Press **Download lock file**. The address appears only after that. Open the **Check a lock** tab, load the file you
-   saved and confirm it gives the same address.
+2. Press **Download lock file** (or copy the lock text by hand). Then load the file you saved, or paste its text,
+   under **Prove you have it**. The address appears only when it gives back the same vault.
 3. Keep the lock file offline, in two places. It is not encrypted, and whoever holds it can open the vault.
 4. From your wallet, send the inscription to the vault address with **at least 1,500 sats** on its output. That
    postage pays the fee of the way out. Keep the inscription on the **first sat** of the output (wallets do this by
@@ -195,19 +197,21 @@ The tests write throwaway lock files to `test/out/`, which is git-ignored.
 
 ## Inscribe your own copy
 
-The pages are reproducible. At the tag `onchain-v1`, build each one with the library's inscription id and you get
-exactly the bytes that are inscribed (the source on `main` has fixes since, for the next version):
+The pages are reproducible. At the tag `onchain-v2`, build each one with the library's inscription id (the Vault page
+also takes the Unlock page's id, for its link) and you get exactly the bytes that are inscribed:
 
 ```sh
-cd onchain        && node build.mjs 4d04ae288a0ed438b22739a4fb48538be843e5844c211ec6b530112680ccbf3ei0
 cd onchain/unlock && node build.mjs 4d04ae288a0ed438b22739a4fb48538be843e5844c211ec6b530112680ccbf3ei0
+cd onchain        && node build.mjs 4d04ae288a0ed438b22739a4fb48538be843e5844c211ec6b530112680ccbf3ei0 5b49adcc6fd6b82225614ac6a047ed7c45d24ffbf0633ba2540ef5e1697cb75fi0
 ```
 
 | File | SHA-256 |
 |---|---|
 | `pqsb-vault.js` | `4547d3d9c85d68ed44ed552f7439f50884b7eac6b63db2a07aed4ef650f80133` |
-| `onchain/dist/pqsb-vault.html` | `11ca5756f3b7199a74cca6e0b8946242ee438a75b5dc2072b7633cb295aaeda6` |
-| `onchain/unlock/dist/pqsb-unlock.html` | `d35adb3b49a87cdefd7996d5e7d017d78488eb8cd3be49df5cce619e3e3b16b7` |
+| `onchain/dist/pqsb-vault.html` (v2) | `ff9ac813bfb9cedddb79aee54517add329a2d29b931b87bb56840c3aec61c6f1` |
+| `onchain/unlock/dist/pqsb-unlock.html` (v2) | `5f7c852dc8fb5603437036ac4892734d4bb65e3bc9873120524dac0b3091ba51` |
+
+The tag `onchain-v1` reproduces the v1 pages the same way (Vault `11ca5756…`, Unlock `d35adb3b…`).
 
 To inscribe your own, inscribe `pqsb-vault.js` first (`text/javascript`), wait for it to confirm, then build the pages
 with its id and inscribe them (`text/html`; Brotli makes them much cheaper). `dev-server.mjs` in each folder serves a
