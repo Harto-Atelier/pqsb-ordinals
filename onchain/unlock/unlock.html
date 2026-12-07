@@ -191,7 +191,7 @@ try {
 }
 
 const API = { main: 'https://mempool.space/api', test: 'https://mempool.space/testnet/api', signet: 'https://mempool.space/signet/api' };
-const S = { lock: null, raw: null, fileName: '', piece: '', api: null, utxo: null, result: null, running: null };
+const S = { lock: null, raw: null, fileName: '', piece: '', api: null, utxo: null, insc: null, result: null, running: null };
 const on = (id, yes) => $(id).classList.toggle('off', !yes);
 function refresh() {
   on('s-utxo', !!S.lock && !S.result);
@@ -270,8 +270,9 @@ async function findUtxo() {
 }
 $('find').onclick = findUtxo;
 
-async function useUtxo(txid, vout, value) {
+async function useUtxo(txid, vout, value, known = null) {
   S.utxo = { txid, vout, value };
+  S.insc = known;                                  // { offsets: [...], unknown: n }: where the inscriptions sit in this output
   S.result = null;
   $('u-out').hidden = false;
   $('u-op').textContent = `${txid}:${vout}`;
@@ -286,6 +287,22 @@ async function showInscriptions(op) {
   let ids = null;
   for (const base of ['', 'https://ordinals.com']) {
     try { const x = await getJson(base + '/r/utxo/' + op); ids = x.inscriptions || []; break; } catch {}
+  }
+  if (S.utxo && `${S.utxo.txid}:${S.utxo.vout}` !== op) return;     // another output was chosen meanwhile
+  if (ids) {                                       // where each inscription sits: an offset past what stays would be lost to the fee
+    const offsets = [];
+    let unknown = 0;
+    for (const id of ids) {
+      let off = null;
+      for (const base of ['', 'https://ordinals.com']) {
+        try { const x = await getJson(base + '/r/inscription/' + id); const [t, v, o] = String(x.satpoint).split(':');
+          if (`${t}:${v}` === op && /^\d+$/.test(o)) off = Number(o); break; } catch {}
+      }
+      if (off === null) unknown++; else offsets.push(off);
+    }
+    if (S.utxo && `${S.utxo.txid}:${S.utxo.vout}` !== op) return;
+    S.insc = { offsets, unknown };
+    update();
   }
   if (!ids) { box.innerHTML = `<p class="dim">Inscriptions: see <a target="_blank" rel="noopener" href="https://ordinals.com/output/${esc(op)}">ordinals.com/output/${esc(op.slice(0, 12))}…</a></p>`; return; }
   if (!ids.length) { box.innerHTML = '<p class="wn">No inscription on this output.</p>'; return; }
@@ -303,8 +320,9 @@ $('m-insc-go').onclick = async () => {
     const [txid, vout] = String(x.satpoint).split(':');
     if (!Number.isSafeInteger(x.value)) throw new Error('the node gave no amount: enter it by hand');
     $('m-out').value = `${txid}:${vout}`; $('m-amt').value = x.value;
-    if (x.satpoint.split(':')[2] !== '0') $('find-msg').innerHTML = '<span class="wn">the inscription is not on the first sat of the output</span>';
-    useUtxo(txid, Number(vout), x.value);
+    const off = Number(String(x.satpoint).split(':')[2]);
+    if (off !== 0) $('find-msg').innerHTML = `<span class="wn">the inscription is on sat ${esc(off)} of the output, not the first: it must stay under what reaches your address</span>`;
+    useUtxo(txid, Number(vout), x.value, Number.isSafeInteger(off) ? { offsets: [off], unknown: 0 } : null);
   } catch (e) { $('find-msg').innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; }
 };
 $('m-use').onclick = () => {
@@ -334,7 +352,13 @@ function feeInfo() {
   if (!(rate >= 1 && rate <= 200)) return { ok: false, msg: '<span class="bad">fee rate: 1 to 200 sat/vB</span>' };
   const fee = Math.ceil(rate * U.VSIZE_MAX), left = S.utxo.value - fee;
   if (left < U.DUST) return { ok: false, fee, left, msg: `<span class="bad">only ${fmt(left)} sats would stay: under the dust limit of ${U.DUST}, the transaction cannot be made. Lower the fee rate.</span>` };
-  return { ok: true, fee, left, rate, msg: `<span class="dim">${fmt(left)} sats stay on the output with the piece (the dust limit is ${U.DUST}).</span>` };
+  const lost = U.lostOffsets(S.insc?.offsets, left);
+  if (lost.length) return { ok: false, fee, left, msg: `<span class="bad">an inscription sits on sat ${fmt(lost[0])} of this output, but only sats 0 to ${fmt(left - 1)} reach your address: it would go to the miners as fee.</span> Lower the fee rate. If that is not enough, this tool cannot move it safely.` };
+  let note = '';
+  if (S.insc?.offsets?.some(k => k > 0)) note += ` The inscription is not on the first sat (sat ${fmt(Math.max(...S.insc.offsets))}), but it stays.`;
+  if (!S.insc) note += ` <span class="wn">The inscriptions in this output are not known yet: make sure yours is on one of its first ${fmt(left)} sats.</span>`;
+  if (S.insc?.unknown) note += ` <span class="wn">Could not check where ${S.insc.unknown} inscription${S.insc.unknown > 1 ? 's sit' : ' sits'} in the output: make sure it is on one of the first ${fmt(left)} sats.</span>`;
+  return { ok: true, fee, left, rate, msg: `<span class="dim">${fmt(left)} sats stay on the output with the piece (the dust limit is ${U.DUST}).</span>${note}` };
 }
 function update() {
   const d = dest(), f = feeInfo();
@@ -372,7 +396,7 @@ $('go').onclick = async () => {
     $('r-eng').textContent = engine.kind === 'webgpu' ? 'WebGPU · ' + engine.name : 'CPU · ' + engine.name;
     const expected = U.ownerTries(S.lock);
     let last = 0;
-    const res = await U.buildSpend({ lock: S.lock, outpoint: `${S.utxo.txid}:${S.utxo.vout}`, amount: S.utxo.value, to: d.s, fee: f.fee,
+    const res = await U.buildSpend({ lock: S.lock, outpoint: `${S.utxo.txid}:${S.utxo.vout}`, amount: S.utxo.value, to: d.s, fee: f.fee, keep: S.insc?.offsets || [],
       engine, signal: ac.signal, progress: p => {
         const now = Date.now(); if (now - last < 200) return; last = now;
         const rate = p.tries / Math.max(p.elapsed, 1e-3);

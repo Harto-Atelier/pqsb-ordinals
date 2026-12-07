@@ -23,7 +23,7 @@ const COUNT = Number(args[args.indexOf('--count') + 1]) || 3;
 console.log('T8: browser Unlock vs unlock.mjs');
 
 // ---- 1. Prueba A: a mainnet spend kept privately by the author (its lock file is a secret): skipped when absent
-if (!existsSync(join(VAULT_DIR, 'prueba-A/lock-0.json'))) console.log('  skip Prueba A: prueba-A/ is not in the public repo');
+if (!existsSync(join(VAULT_DIR, 'prueba-A/lock-0.json'))) console.log('  skip Prueba A: prueba-A/ is not in the public repo (t9_public.mjs checks the same with public regtest fixtures)');
 else {
   const lock = U.lockFromJson({ ...JSON.parse(readFileSync(join(VAULT_DIR, 'prueba-A/lock-0.json'), 'utf8')), spent_by: null });
   const want = readFileSync(join(VAULT_DIR, 'prueba-A/lock-0.spend.hex'), 'utf8').trim();

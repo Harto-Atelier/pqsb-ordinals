@@ -25,6 +25,12 @@ All of it is CC0. The two pages and the library are also inscribed on Bitcoin, s
 | **Unlock**: open a vault | [ordinals.com/content/62b25b8d…abcc5ci0](https://ordinals.com/content/62b25b8d00a6c237e0847a4fdbc38119191f2c1574e0df58dcabb3c3e3abcc5ci0) | `62b25b8d00a6c237e0847a4fdbc38119191f2c1574e0df58dcabb3c3e3abcc5ci0` |
 | Library (`pqsb-vault.js`) | `/content/4d04ae28…ccbf3ei0` | `4d04ae288a0ed438b22739a4fb48538be843e5844c211ec6b530112680ccbf3ei0` |
 
+> **Known issue in the inscribed Unlock page (v1):** if the inscription is *not* on the first sat of the vault output,
+> the page warns but still lets you sign, and an inscription that sits past the sats that stay in the new output would
+> go to the miners as fee. Fixed in this repository (the page and `unlock.mjs` now refuse such a spend); a v2 of the
+> page will be inscribed. Until then, use v1 only when the inscription is on the first sat of the vault output, as it
+> is for every PARASITE piece, or use the command line.
+
 Open the pages through **`/content/<id>`** as linked above. Marketplaces, wallets and the `/inscription/` page show
 inscriptions inside sandboxed iframes, and those block file downloads without telling the page. The Unlock page warns
 you when it is inside one; the Vault page (inscribed first) does not.
@@ -46,7 +52,8 @@ you when it is inside one; the Vault page (inscribed first) does not.
 2. Find the vault's output. On ordinals.com the page cannot reach mempool.space, so enter it by hand: the inscription
    id (looked up through the page's own ord node), or `txid:vout` and the amount.
 3. Enter your Taproot address and the fee rate. Unlocking costs about 1,072 vB; the fee is reckoned on 1,080 vB and
-   comes out of the sats in the vault.
+   comes out of the sats in the vault. The page checks where each inscription sits in the vault output and refuses to
+   sign if the fee would take it (see [Fees](#fees)).
 4. Press **Find and sign**. Level 80 takes about 3.7 billion tries on average: seconds to a couple of minutes on a
    GPU, minutes on a CPU.
 5. Copy the signed transaction (hex) and publish it at [mempool.space/tx/push](https://mempool.space/tx/push) or with
@@ -83,8 +90,34 @@ average.
   (for example BIP-360) by soft fork.
 - **Not audited.** This port matches `qsb2` byte for byte in the tests below, but no one outside has reviewed it.
   The library is not constant-time (JavaScript BigInt cannot be). Make keys on a machine you trust.
-- **Fees.** With 1,500 sats in the vault, the way out can pay up to about 1 sat/vB. Put more sats in the vault if you
-  want room for higher fees.
+- **Fees.** The way out is paid from the sats in the vault, so they set the highest fee rate you can unlock at. See
+  [Fees](#fees).
+
+## Fees
+
+The unlock has one input (the vault output) and one output (your address), about 1,072 vB, budgeted at 1,080 vB. The
+output must keep at least 330 sats (the dust limit), and every inscription in the vault output must stay within what
+the output keeps:
+
+```
+highest fee rate  = (sats in the vault - 330) / 1,080
+an inscription on sat k of the vault output is kept only if  k < sats in the vault - fee
+```
+
+| Sats in the vault | Highest fee rate |
+|---|---|
+| 1,500 (PARASITE) | about 1.08 sat/vB |
+| 3,000 | about 2.5 sat/vB |
+| 5,000 | about 4.3 sat/vB |
+| 10,000 | about 9 sat/vB |
+
+With 1,500 sats you unlock when fees are low (often the case: blocks regularly clear at 1 sat/vB and below), or wait.
+Put more sats in the vault when you lock if you want room for fee spikes.
+
+Raising the fee afterwards is possible only by CPFP: a second transaction spending the new output with a higher fee.
+That output holds the inscription, so do it only with an ordinals-aware wallet that sends the inscription where you
+want it. The vault spend itself cannot be replaced or topped up with another input: its signatures and its proof of
+work commit to this exact transaction.
 
 ## The lock file
 
@@ -110,6 +143,9 @@ node cli.mjs --level 80 --out my-vaults
 node unlock.mjs --lock my-vaults/lock-0.json --outpoint <txid>:<vout> --to bc1p... --fee-rate 1
 ```
 
+`unlock.mjs` assumes the inscription is on the first sat of the vault output. If it is not, pass its offset with
+`--keep-offset N` (repeat it for several); it refuses a spend whose fee would take any of them.
+
 `unlock.mjs` also takes a `.lock.enc` file encrypted with `lockbox.mjs` (it asks for `PQSB_PASS`).
 
 `unlock.mjs` drives Espresso's reference tool and its solver, which are **not included** here:
@@ -134,6 +170,15 @@ node test/run_all.mjs        # T1–T7 and the unit tests
 node test/t8_unlock.mjs      # the browser Unlock builds the same transaction as unlock.mjs, byte for byte
 ```
 
+One test needs only Node, no clone and no GPU:
+
+```sh
+node test/t9_public.mjs      # public regtest fixtures: exact signed bytes, where the inscription lands, offset guard
+```
+
+`test/fixtures/` holds regtest locks with throwaway keys, and the spends that Espresso's reference tool built for them
+(`test/make-fixtures.mjs`, which needs the clone). Never fund their addresses.
+
 | Test | What it checks |
 |---|---|
 | T1 | lock files from this library load in `qsb2` and give the same address |
@@ -144,13 +189,14 @@ node test/t8_unlock.mjs      # the browser Unlock builds the same transaction as
 | T6 | a real level-80 spend with the GPU solver (optional) |
 | T7 | hardening: broken RNG refused, mainnet layouts only, `spent_by` kept |
 | T8 | browser Unlock vs `unlock.mjs`: the same signed transaction |
+| T9 | Node only: the public fixtures, byte for byte; the inscription's satpoint; no inscription lost to the fee |
 
 The tests write throwaway lock files to `test/out/`, which is git-ignored.
 
 ## Inscribe your own copy
 
-The pages are reproducible. Build each one with the library's inscription id and you get exactly the bytes that are
-inscribed:
+The pages are reproducible. At the tag `onchain-v1`, build each one with the library's inscription id and you get
+exactly the bytes that are inscribed (the source on `main` has fixes since, for the next version):
 
 ```sh
 cd onchain        && node build.mjs 4d04ae288a0ed438b22739a4fb48538be843e5844c211ec6b530112680ccbf3ei0

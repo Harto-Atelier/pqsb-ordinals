@@ -791,10 +791,18 @@ async function scanRange(P, job, engine, start, count, opts) {
   return null;
 }
 
+/** Sat offsets (in the vault output) that a spend paying `out` sats would lose to the fee. The spend has one input and
+ *  one output, so the sat at offset k of the vault output lands at offset k of the new output if k < out, and goes to
+ *  the miners otherwise. Offsets that are not whole numbers >= 0 are returned too (they cannot be checked). */
+export function lostOffsets(offsets, out) {
+  return (offsets || []).filter(k => !Number.isSafeInteger(k) || k < 0 || k >= out);
+}
+
 /** The spend of unlock.mjs: lock (from lockFromJson), the vault's outpoint and amount, the destination address,
- *  the fee in sats. engine: gpuEngine() / cpuEngine() / inlineEngine(). progress({tries, seq, candidates, rate}).
- *  Returns { hex, txid, vsize, seq, locktime, tries, fee, out, spentJson }. */
-export async function buildSpend({ lock, outpoint, amount, to, fee, engine, progress, signal, batch }) {
+ *  the fee in sats. keep: sat offsets in the vault output that must reach the destination (inscriptions): the spend is
+ *  refused if the fee would take any of them. engine: gpuEngine() / cpuEngine() / inlineEngine().
+ *  progress({tries, seq, candidates, rate}). Returns { hex, txid, vsize, seq, locktime, tries, fee, out, spentJson }. */
+export async function buildSpend({ lock, outpoint, amount, to, fee, keep = [], engine, progress, signal, batch }) {
   const [txid, voutStr] = String(outpoint).split(':');
   const vout = Number(voutStr);
   if (!/^[0-9a-f]{64}$/.test(txid) || !Number.isInteger(vout) || vout < 0) throw new Error('outpoint: <txid>:<vout>');
@@ -804,6 +812,9 @@ export async function buildSpend({ lock, outpoint, amount, to, fee, engine, prog
   if (dest.kind === 'p2wsh' && toHex(dest.program) === toHex(sha256(lock.script))) throw new Error('the destination is this same vault');
   const out = amount - fee;
   if (out < DUST) throw new Error(`a fee of ${fee} sats leaves ${out}: under ${DUST}, nothing could be paid out`);
+  const lost = lostOffsets(keep, out);
+  if (lost.length) throw new Error(`the sat at offset ${lost[0]} of the vault output (an inscription) would go to the fee: ` +
+    `only offsets 0 to ${out - 1} reach the destination. Lower the fee rate, or do not spend this output this way`);
   const most = spendVsize(lock, dest.spk);
   if (fee < most - 1) throw new Error(`a fee of ${fee} sats is under 1 sat/vB for this spend of ${most} vB`);
   const P = prepare(lock);
