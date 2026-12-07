@@ -8,6 +8,8 @@
 //        [--network main]          mainnet by default; regtest/test for tests
 //        [--qsb2 DIR]              Espresso's implementation-app folder (or env QSB2_REPO)
 //        [--solver PATH]           the built solver (or env PQSB_SOLVER; default DIR/solver/search[.exe])
+//        [--keep-offset N ...]     a sat offset in the vault output that must reach the destination (an inscription);
+//                                  repeat it for several. Default 0: the inscription on the first sat
 //        [--python PATH] [--any-dest]
 //
 // --lock takes a plain lock.json or a .lock.enc (encrypted with lockbox.mjs; asks for PQSB_PASS).
@@ -31,7 +33,7 @@ const VSIZE_MAX = 1080;                       // level 80/88 to Taproot: 1,073 v
 
 function usage(msg) {
   if (msg) console.error('error: ' + msg);
-  console.error('usage: node unlock.mjs --lock FILE --outpoint TXID:VOUT --to ADDR --fee-rate SAT_PER_VB [--amount SATS] [--network main] [--qsb2 DIR] [--solver PATH] [--python PATH] [--any-dest]');
+  console.error('usage: node unlock.mjs --lock FILE --outpoint TXID:VOUT --to ADDR --fee-rate SAT_PER_VB [--amount SATS] [--network main] [--qsb2 DIR] [--solver PATH] [--keep-offset N ...] [--python PATH] [--any-dest]');
   process.exit(2);
 }
 
@@ -40,6 +42,7 @@ const opts = { network: 'main', qsb2: process.env.QSB2_REPO || join(HERE, 'third
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] === '--any-dest') { opts.anyDest = true; continue; }
+  if (argv[i] === '--keep-offset') { (opts.keep ||= []).push(Number(argv[++i])); continue; }
   const m = /^--(lock|outpoint|to|fee-rate|amount|network|qsb2|solver|python)$/.exec(argv[i]);
   if (!m || i + 1 >= argv.length) usage('unknown or incomplete option ' + argv[i]);
   opts[m[1]] = argv[++i];
@@ -83,6 +86,12 @@ if (api) {
 } else if (amount === null) usage('--amount is required off mainnet/testnet/signet');
 const fee = Math.ceil(rate * VSIZE_MAX);
 if (amount - fee < 330) { console.error(`a fee of ${fee} sats leaves ${amount - fee}: under 330, nothing could be paid out`); process.exit(1); }
+// 1 input -> 1 output: the sat at offset k of the vault output lands at offset k of the new output if k < what it pays,
+// and goes to the miners otherwise. Refuse a spend that would lose an inscription to the fee.
+const keep = opts.keep || [0];
+const lost = keep.filter(k => !Number.isSafeInteger(k) || k < 0 || k >= amount - fee);
+if (lost.length) { console.error(`the sat at offset ${lost[0]} (an inscription) would go to the fee: only offsets 0 to ${amount - fee - 1} reach the destination. Lower --fee-rate`); process.exit(1); }
+if (!opts.keep) console.log('assuming the inscription is on the first sat of the vault output (offset 0); pass --keep-offset N if it is not');
 if (opts.to.toLowerCase() === lock.address) { console.error('the destination is this same vault'); process.exit(1); }
 if (toVault) console.log('destination is a vault (P2WSH): make sure the OWNER made it and holds its lock file, not us');
 console.log(`vault ${lock.address} (level ${lock.level}), ${amount} sats -> ${opts.to}: ${amount - fee} sats, fee ${fee} (${rate} sat/vB)`);
